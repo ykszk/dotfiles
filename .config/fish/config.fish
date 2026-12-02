@@ -139,26 +139,48 @@ if status is-interactive
     if type -q tmux
         if type -q fzf
             function tmux_attach_or_new
-                set sessions (command tmux list-sessions -F '#{session_name}' 2>/dev/null)
+                set -l sessions (command tmux list-sessions -F '#{session_name}' 2>/dev/null)
 
-                set selected (
+                # When inside tmux, hide the current session from the list
+                if set -q TMUX
+                    set -l current (command tmux display-message -p '#S')
+                    set sessions (string match -v -- $current $sessions)
+                end
+
+                set -l selected (
                 printf '%s\n' $sessions "[New Session]" |
                 fzf --prompt="tmux session> "
                 )
 
                 if test -z "$selected"
+                    commandline -f repaint
                     return
                 end
 
-                if test "$selected" = "[New Session]"
-                    command tmux new-session
+                if set -q TMUX
+                    # Already inside tmux: switch instead of attach
+                    if test "$selected" = "[New Session]"
+                        set selected (command tmux new-session -d -P -F '#{session_name}')
+                    end
+                    command tmux switch-client -t "$selected"
                 else
-                    command tmux attach-session -t "$selected"
+                    if test "$selected" = "[New Session]"
+                        command tmux new-session
+                    else
+                        command tmux attach-session -t "$selected"
+                    end
                 end
+
+                commandline -f repaint
             end
         else
             function tmux_attach_or_new
-                tmux a 2>/dev/null; or tmux
+                if set -q TMUX
+                    # tmux's built-in interactive session picker
+                    command tmux choose-tree -s
+                else
+                    command tmux attach 2>/dev/null; or command tmux
+                end
             end
         end
 
